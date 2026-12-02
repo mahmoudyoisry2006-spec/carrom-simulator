@@ -1,0 +1,202 @@
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Carrom Simulator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#151922;color:#fff;font-family:Arial,sans-serif;text-align:center}
+header{padding:14px;font-size:22px;font-weight:bold}
+.controls{display:flex;justify-content:center;gap:10px;padding:8px;flex-wrap:wrap}
+button{border:0;border-radius:9px;padding:11px 16px;background:#168c70;color:white;font-size:15px}
+p{font-size:14px;color:#cbd5e1;margin:8px}
+main{width:100%;max-width:680px;margin:auto;padding:8px}
+canvas{display:block;width:100%;height:auto;touch-action:none;border-radius:12px}
+#status{min-height:24px;color:#a7f3d0}
+</style>
+</head>
+<body>
+<header>Carrom Simulator</header>
+<div class="controls">
+<button id="reset">إعادة اللعب</button>
+<button id="aim">إظهار / إخفاء التصويب</button>
+</div>
+<p>اسحب القرص الأخضر للخلف عكس اتجاه الضربة ثم اتركه.</p>
+<main>
+<canvas id="board" width="600" height="600"></canvas>
+<p id="status">المحاكي جاهز للعب</p>
+</main>
+<script>
+const canvas=document.getElementById('board');
+const ctx=canvas.getContext('2d');
+const status=document.getElementById('status');
+const W=600, R=12, pocketR=25;
+let coins=[],striker,aiming=true,dragging=false;
+let pointer={x:300,y:510}, shot=false;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+function reset(){
+ coins=[];
+ const rows=[
+  [-2,0],[-1,-1],[-1,1],
+  [0,-2],[0,-1],[0,1],[0,2],
+  [1,-1],[1,1],[2,0]
+ ];
+ // ترتيب مبسط للأقراص حول المركز
+ const positions=[
+  [-30,-30],[0,-30],[30,-30],
+  [-45,0],[-15,0],[15,0],[45,0],
+  [-30,30],[0,30],[30,30],
+  [-15,-15],[15,-15],[-15,15],[15,15]
+ ];
+ positions.forEach((p,i)=>coins.push({
+  x:300+p[0],y:300+p[1],vx:0,vy:0,
+  color:i===6?'#d92925':(i%2?'#f5eee0':'#202329'),
+  r:R,active:true
+ }));
+ striker={x:300,y:510,vx:0,vy:0,r:15,active:true};
+ shot=false;dragging=false;
+ status.textContent='المحاكي جاهز للعب';
+ draw();
+}
+function pocketList(){
+ return [[45,45],[555,45],[45,555],[555,555]];
+}
+function drawBoard(){
+ const g=ctx.createLinearGradient(0,0,600,600);
+ g.addColorStop(0,'#d9b28a');g.addColorStop(1,'#a8754d');
+ ctx.fillStyle='#087b63';ctx.fillRect(0,0,W,W);
+ ctx.fillStyle='#e6bd68';ctx.fillRect(9,9,582,582);
+ ctx.fillStyle=g;ctx.fillRect(24,24,552,552);
+ ctx.strokeStyle='#7b4a2d';ctx.lineWidth=4;ctx.strokeRect(30,30,540,540);
+ ctx.strokeStyle='#a76b51';ctx.lineWidth=2;
+ ctx.strokeRect(115,115,370,370);
+ ctx.beginPath();ctx.arc(300,300,75,0,Math.PI*2);ctx.stroke();
+ ctx.beginPath();ctx.arc(300,300,55,0,Math.PI*2);ctx.stroke();
+ ctx.strokeRect(130,85,340,40);
+ ctx.strokeRect(130,475,340,40);
+ ctx.strokeRect(85,130,40,340);
+ ctx.strokeRect(475,130,40,340);
+ for(const [x,y] of pocketList()){
+  ctx.beginPath();ctx.arc(x,y,pocketR+5,0,Math.PI*2);
+  ctx.fillStyle='#d7b36d';ctx.fill();
+  ctx.beginPath();ctx.arc(x,y,pocketR,0,Math.PI*2);
+  ctx.fillStyle='#24180f';ctx.fill();
+ }
+}
+function disc(d){
+ if(!d.active)return;
+ ctx.save();
+ ctx.shadowColor='#35271d';ctx.shadowBlur=5;ctx.shadowOffsetY=3;
+ const grad=ctx.createRadialGradient(d.x-d.r*.35,d.y-d.r*.4,1,d.x,d.y,d.r);
+ grad.addColorStop(0,'#fff');grad.addColorStop(.35,d.color);
+ grad.addColorStop(1,d.color==='#f5eee0'?'#b6a992':'#08090c');
+ ctx.beginPath();ctx.arc(d.x,d.y,d.r,0,Math.PI*2);
+ ctx.fillStyle=grad;ctx.fill();
+ ctx.shadowColor='transparent';ctx.lineWidth=1.5;
+ ctx.strokeStyle='#f4d9a2';ctx.stroke();
+ ctx.restore();
+}
+function drawAim(){
+ if(!aiming||!striker.active)return;
+ let dx=pointer.x-striker.x,dy=pointer.y-striker.y;
+ if(!dragging){dx=0;dy=-100;}
+ let len=Math.hypot(dx,dy)||1;
+ const ux=dx/len,uy=dy/len;
+ const startX=striker.x-ux*striker.r;
+ const startY=striker.y-uy*striker.r;
+ ctx.save();
+ ctx.setLineDash([9,6]);ctx.lineWidth=2;
+ ctx.strokeStyle='#19e5a4';
+ ctx.beginPath();ctx.moveTo(startX,startY);
+ ctx.lineTo(startX+ux*250,startY+uy*250);ctx.stroke();
+ ctx.setLineDash([]);
+ ctx.beginPath();ctx.arc(startX+ux*250,startY+uy*250,5,0,Math.PI*2);
+ ctx.fillStyle='#19e5a4';ctx.fill();
+ ctx.restore();
+}
+function draw(){
+ ctx.clearRect(0,0,W,W);
+ drawBoard();
+ coins.forEach(disc);disc(striker);drawAim();
+}
+function insidePocket(d){
+ return pocketList().some(([x,y])=>Math.hypot(d.x-x,d.y-y)<pocketR-2);
+}
+function update(){
+ const all=[...coins,striker];
+ for(const d of all){
+  if(!d.active)continue;
+  d.x+=d.vx;d.y+=d.vy;
+  d.vx*=.986;d.vy*=.986;
+  if(Math.hypot(d.vx,d.vy)<.055){d.vx=0;d.vy=0;}
+  if(insidePocket(d)){
+   d.active=false;d.vx=0;d.vy=0;
+   continue;
+  }
+  const min=35+d.r,max=565-d.r;
+  if(d.x<min){d.x=min;d.vx=Math.abs(d.vx)*.82;}
+  if(d.x>max){d.x=max;d.vx=-Math.abs(d.vx)*.82;}
+  if(d.y<min){d.y=min;d.vy=Math.abs(d.vy)*.82;}
+  if(d.y>max){d.y=max;d.vy=-Math.abs(d.vy)*.82;}
+ }
+ for(let i=0;i<all.length;i++){
+  for(let j=i+1;j<all.length;j++){
+   const a=all[i],b=all[j];
+   if(!a.active||!b.active)continue;
+   let dx=b.x-a.x,dy=b.y-a.y;
+   let dist=Math.hypot(dx,dy),min=a.r+b.r;
+   if(dist===0){dx=.01;dist=.01;}
+   if(dist<min){
+    const nx=dx/dist,ny=dy/dist;
+    const overlap=min-dist;
+    a.x-=nx*overlap/2;a.y-=ny*overlap/2;
+    b.x+=nx*overlap/2;b.y+=ny*overlap/2;
+    const rel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
+    if(rel<0){
+     const impulse=-(1+.88)*rel/2;
+     a.vx-=impulse*nx;a.vy-=impulse*ny;
+     b.vx+=impulse*nx;b.vy+=impulse*ny;
+    }
+   }
+  }
+ }
+ const moving=all.some(d=>d.active&&Math.hypot(d.vx,d.vy)>.1);
+ if(moving){draw();requestAnimationFrame(update);}
+ else{draw();shot=false;status.textContent='جاهز للضربة التالية';}
+}
+function pos(e){
+ const rect=canvas.getBoundingClientRect();
+ return {x:(e.clientX-rect.left)*W/rect.width,
+ y:(e.clientY-rect.top)*W/rect.height};
+}
+canvas.addEventListener('pointerdown',e=>{
+ if(shot)return;
+ const p=pos(e);
+ if(Math.hypot(p.x-striker.x,p.y-striker.y)<35){
+  dragging=true;pointer=p;canvas.setPointerCapture(e.pointerId);draw();
+ }
+});
+canvas.addEventListener('pointermove',e=>{
+ if(!dragging)return;
+ pointer=pos(e);draw();
+});
+canvas.addEventListener('pointerup',e=>{
+ if(!dragging)return;
+ pointer=pos(e);dragging=false;
+ let dx=striker.x-pointer.x,dy=striker.y-pointer.y;
+ const len=Math.hypot(dx,dy);
+ if(len>5){
+  const power=Math.min(len*.12,12);
+  striker.vx=dx/len*power;striker.vy=dy/len*power;
+  shot=true;status.textContent='الضربة قيد التنفيذ';requestAnimationFrame(update);
+ }else draw();
+});
+document.getElementById('reset').onclick=reset;
+document.getElementById('aim').onclick=()=>{aiming=!aiming;draw();};
+reset();
+</script>
+</body>
+</html>
